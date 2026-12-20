@@ -17,7 +17,7 @@ import { useAuthStore } from "@/stores/auth-store";
 
 type ConnectionStatus = "connected" | "disconnected" | "pending";
 
-const INSTALL_GUIDE_URL = "https://github.com/rudrabhavsar7/MeetingMind/blob/main/apps/extension/README.md";
+const INSTALL_GUIDE_URL = "https://github.com/Arnish19/MeetingMind/blob/main/apps/extension/README.md";
 
 export default function ExtensionSettingsClient() {
   const { user } = useAuthStore();

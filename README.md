@@ -65,7 +65,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for what is sent where, the limits and the sa
 - Recordings past the retention period are only deleted once you set `MEETINGMIND_PURGE_MODE=on`.
 - The extension is not in the Chrome Web Store; load it unpacked.
 - Only Google Meet is supported for live capture.
-- Names and project terms are often misheard ([#52](https://github.com/rudrabhavsar7/MeetingMind/issues/52)).
+- Names and project terms are often misheard ([#52](https://github.com/Arnish19/MeetingMind/issues/52)).
 
 ## Team and contributions
 
@@ -80,7 +80,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for what is sent where, the limits and the sa
 
 Arnish Mistry: end-to-end fixes, live capture and Celery reliability, slim demo images and demo deployment.
 Measurements are in [05-devops/IMPROVEMENTS.md](05-devops/IMPROVEMENTS.md); the changes are in the
-[merged pull requests](https://github.com/rudrabhavsar7/MeetingMind/pulls?q=is%3Apr+is%3Amerged+author%3AArnish19).
+[merged pull requests](https://github.com/Arnish19/MeetingMind/pulls?q=is%3Apr+is%3Amerged+author%3AArnish19).
 
 ## Code and documentation
 
