@@ -5,6 +5,8 @@ from typing import Annotated, Literal, Self
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from app.services.onnx_embedding import onnx_model_problem
+
 
 def local_stt_installed() -> bool:
     """False in the slim image, which leaves out faster-whisper."""
@@ -131,11 +133,13 @@ class Settings(BaseSettings):
     # Most transcript characters sent in one request; longer transcripts are processed in parts.
     # Unset: 8000 for Ollama, 16000 for a hosted API (fits an 8000 tokens-per-minute free tier).
     llm_max_input_chars: int | None = Field(default=None, ge=1000)
-    embedding_provider: Literal["ollama", "openai", "mock"] = "ollama"
+    # "onnx" runs nomic-embed-text v1.5 inside the API and worker, from files built into the image.
+    embedding_provider: Literal["ollama", "onnx", "openai", "mock"] = "ollama"
     embedding_model: str = "nomic-embed-text"
     embedding_dimensions: int = 768
     embedding_base_url: str | None = None
     embedding_api_key: SecretStr | None = None
+    embedding_model_dir: str = "/opt/models/nomic-embed-text-v1.5"
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -182,6 +186,12 @@ class Settings(BaseSettings):
             for role, (provider, base_url) in roles.items():
                 if provider == "openai" and not base_url:
                     raise ValueError(f"MEETINGMIND_{role}_PROVIDER=openai requires MEETINGMIND_{role}_BASE_URL")
+
+        if not self.use_mock_ai and self.embedding_provider == "onnx":
+            if self.embedding_model != "nomic-embed-text":
+                raise ValueError("MEETINGMIND_EMBEDDING_PROVIDER=onnx only runs nomic-embed-text")
+            if problem := onnx_model_problem(self.embedding_model_dir):
+                raise ValueError(f"MEETINGMIND_EMBEDDING_PROVIDER=onnx: {problem}. Build the image with ONNX_EMBEDDINGS=true")
 
         if self.password_reset_notifier == "smtp":
             missing = [

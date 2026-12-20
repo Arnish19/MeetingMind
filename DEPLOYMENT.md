@@ -5,6 +5,9 @@ This page covers the opt-in public demo.
 
 ## Laptop demo (Cloudflare Tunnel)
 
+Search embeddings are computed inside the API and worker (ONNX), so the demo runs no Ollama. The first build
+downloads the model (about 550 MB).
+
 Your laptop runs the stack and a Cloudflare Tunnel gives it a temporary public HTTPS address. It costs
 nothing and needs no Cloudflare account.
 

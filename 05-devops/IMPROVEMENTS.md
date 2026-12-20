@@ -426,3 +426,77 @@ runs on the final code took 668 s and 403 s (bash `$SECONDS` around `make demo-u
 waiting for names to be published; the first replaced one tunnel. After each, six queries 3 s apart all
 answered `"Status":0`, and `/nginx-health`, `/login` and `/api/v1/health` returned 200 through the tunnel.
 Two earlier runs on the first version of the fix took 594 s and 496 s.
+
+## ONNX embeddings instead of Ollama in demo mode (2026-12-20, issue #46)
+
+Demo mode now runs `nomic-embed-text` v1.5 (fp32 ONNX, 768 dimensions) inside the API and worker
+(`MEETINGMIND_EMBEDDING_PROVIDER=onnx`). Ollama stays the default for local AI. amd64, classic builder.
+
+**Prefixes.** The Ollama path sends the raw text, and the model's Ollama template is `{{ .Prompt }}`: no
+`search_document:` / `search_query:` prefix is applied, so ONNX applies none.
+
+**Parity** with Ollama 0.5.4 on `apps/backend/tests/fixtures/embeddings` (40 chunks of public-domain and
+made-up meetings, 22 questions): cosine 1.00000 minimum over 62 texts; the same top 5 chunks, in the same
+order, for 22 of 22 questions, both re-embedded and with stored Ollama vectors. int8 ONNX was rejected
+(minimum 0.935, same top 5 for 11 of 22).
+
+```bash
+docker run --rm -e PYTHONPATH=/app -v "$PWD/apps/backend/scripts:/app/scripts:ro" \
+  -v "$PWD/apps/backend/tests/fixtures:/app/tests/fixtures:ro" meetingmind-demo-api:local python scripts/compare_embeddings.py
+```
+
+**Ollama 0.5.4 is wrong above 512 tokens** (about 1,800 characters). Cosine to ONNX was 1.00 at 509 tokens
+and 0.53 at 514 (its `n_ubatch` is 512; raising `num_batch` crashes its runner). Ollama 0.40.21 matches ONNX
+(1.0) at 2,229, 3,474 and 5,620 characters. ONNX cuts input at 2,048 tokens.
+
+| | Before (Ollama) | After (ONNX) |
+|---|---|---|
+| Backend image, `docker image inspect` Size | 1.14 GB | 2.41 GB |
+| Backend image, unpacked layers / `docker save \| gzip -1` | 0.85 / 0.29 GB | 1.52 / 0.84 GB |
+| Ollama image, inspect Size / unpacked / gzip | 4.92 / 3.31 / 1.60 GB | not pulled |
+| Stack memory, idle mean / peak | 737 / 791 MiB | 564 / 616 MiB |
+| Stack memory, processing peak | 1556 MiB | **1291 MiB** |
+| `api` / `worker` / `ollama`, own peak | 372 / 247 / 599 MiB | 207 / 764 / none |
+| 40 chunks, 2 threads on 2 logical CPUs | about 21 s | about 16 s |
+| One question, same | about 41 ms | about 50 ms |
+
+- Memory: sum of cgroup `memory.current` minus `inactive_file`, 5 samples a second, one run each: fresh
+  stack, model files evicted from page cache, 120 s settle, 60 s idle, 208 s live capture and one question.
+  Speech-to-text and LLM were a local stub; no tunnel (about 32 MiB) and no operating system.
+- **Most of the memory saving (about 165 of 265 MiB) comes from one API process instead of two**, not from
+  ONNX. The mapped model (about 450 MiB, shared by API and worker) is charged to whichever loads it first.
+  Idle "after" is before the model is first used; once used it stays near the peak.
+- Weights are a separate file with `session.disable_prepacking`, so processes share one mapping. With ONNX
+  Runtime's defaults each process held a private copy of about 850 MiB.
+- A single 2,048-token text raised one process's peak RSS from about 700 to 1,220 MiB.
+- arm64: `onnxruntime` 1.32.0 and `tokenizers` 0.23.3 publish aarch64 wheels. The image has **not** been
+  built or compared on arm64 here; `demo-images.yml` does both on a native arm64 runner.
+
+### Moving stored vectors
+
+`transcript_chunks.embedding_model` stays `nomic-embed-text`: it is the same model and vector space, so no
+schema change.
+
+| Stored vector | Action |
+|---|---|
+| Ollama, chunk of at most 512 tokens | Keep. Identical. |
+| Ollama 0.5.4, chunk over 512 tokens | Re-embed: the stored vector is wrong. |
+| Any other `embedding_model` | Not covered; the command leaves it alone. |
+
+The demo's 34 stored chunks are at most 1,209 characters, so all can be kept. To re-embed (safe for every
+row of this model; identical ones do not change), with the stack running on the new provider:
+
+```bash
+# backup
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "create table transcript_chunks_embedding_backup as select id, embedding from transcript_chunks"'
+docker compose run --rm api python -m app.cli.reembed            # report
+docker compose run --rm api python -m app.cli.reembed --apply
+```
+
+**Rollback:** set the provider back to `ollama`; kept vectors stay valid. To restore old vectors:
+`update transcript_chunks c set embedding = b.embedding from transcript_chunks_embedding_backup b where c.id = b.id;`
+Drop the backup table when done: it holds data derived from meetings, and deleting a meeting does not clear it.
+
+For the demo project use `docker compose -p meetingmind-demo` with both Compose files. A demo that ran
+before this change still has the old containers: `docker compose -p meetingmind-demo rm -sf ollama ollama-init`,
+and `docker volume rm meetingmind-demo_ollamadata` once you will not roll back.

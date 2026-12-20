@@ -6,11 +6,12 @@ from fastapi import Depends
 
 from app.core.config import Settings, get_settings
 from app.services.embedding import MockEmbeddingService, OllamaEmbeddingService, OpenAIEmbeddingService
+from app.services.onnx_embedding import OnnxEmbeddingService
 
 
 def get_embedding_service(
     settings: Annotated[Settings, Depends(get_settings)],
-) -> MockEmbeddingService | OllamaEmbeddingService | OpenAIEmbeddingService:
+) -> MockEmbeddingService | OllamaEmbeddingService | OnnxEmbeddingService | OpenAIEmbeddingService:
     if settings.use_mock_ai or settings.embedding_provider == "mock":
         return MockEmbeddingService(dimensions=settings.embedding_dimensions)
     if settings.embedding_provider == "ollama":
@@ -19,6 +20,8 @@ def get_embedding_service(
             base_url=settings.embedding_base_url or "http://localhost:11434",
             dimensions=settings.embedding_dimensions,
         )
+    if settings.embedding_provider == "onnx":
+        return OnnxEmbeddingService(model_dir=settings.embedding_model_dir, dimensions=settings.embedding_dimensions)
     assert settings.embedding_base_url  # enforced by Settings
     api_key = settings.embedding_api_key.get_secret_value() if settings.embedding_api_key else None
     return OpenAIEmbeddingService(

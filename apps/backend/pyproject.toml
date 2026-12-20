@@ -22,6 +22,9 @@ aiobotocore = "^2.13.0"
 celery = {extras = ["redis"], version = "^5.4.0"}
 httpx = "^0.28.1"
 numpy = "^1.26.0"
+# In-process embeddings (MEETINGMIND_EMBEDDING_PROVIDER=onnx).
+onnxruntime = "^1.20"
+tokenizers = ">=0.20,<1"
 redis = "^5.0.0"
 
 
