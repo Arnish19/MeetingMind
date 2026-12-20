@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.cli.reembed import reembed
 from app.models import ActionItem, Decision, Meeting, MeetingParticipant, SummaryVersion, TranscriptChunk, TranscriptSegment
 from app.models.enums import ActionItemStatus, MeetingStatus, OutputOrigin, SummaryKind
 from app.services import transcription
@@ -179,3 +180,26 @@ def test_regenerating_keeps_what_a_user_wrote_or_changed(db: Database) -> None:
 
     assert versions(db, meeting) == ["1:user_edited:superseded", "2:final:current"]
     assert actions(db, meeting)[0] == ["completed:ship it", "open:mine", "open:tell them"]
+
+
+def test_reembed_rewrites_only_the_configured_models_vectors_and_only_with_apply(db: Database) -> None:
+    meeting = db.add_meeting()
+    pipeline(meeting)
+
+    class Ones:
+        async def embed_texts(self, texts: list[str]) -> list[list[float]]:
+            return [[1.0] * 768 for _ in texts]
+
+        async def embed_query(self, text: str) -> list[float]:
+            return [1.0] * 768
+
+    async def first_value(session: AsyncSession) -> float:
+        return float((await session.scalars(select(TranscriptChunk))).one().embedding[0])
+
+    before = db.run(first_value)
+    for model, apply in (("nomic-embed-text", False), ("another-model", True)):
+        db.run(lambda session, model=model, apply=apply: reembed(session, Ones(), model, apply))
+        assert db.run(first_value) == before
+
+    assert db.run(lambda session: reembed(session, Ones(), "nomic-embed-text", True)) == {"nomic-embed-text": 1}
+    assert db.run(first_value) == 1.0

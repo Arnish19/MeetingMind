@@ -1,4 +1,4 @@
-# Demo mode: slim images, speech-to-text and LLM on Groq, embeddings local. OPT-IN: meeting audio,
+# Demo mode: slim images, speech-to-text and LLM on Groq, embeddings in the API and worker (ONNX, no Ollama). OPT-IN: meeting audio,
 # transcripts and Ask AI questions are sent to Groq. Use only synthetic or public recordings.
 #
 #   make demo-up      # creates .env.demo, starts everything, opens the tunnel and prints the URL
@@ -20,6 +20,8 @@ x-demo-env: &demo-env
   MEETINGMIND_LLM_CHAT_MODEL: ${MEETINGMIND_LLM_CHAT_MODEL:-openai/gpt-oss-120b}
   MEETINGMIND_LLM_MAX_INPUT_CHARS: "16000"
   MEETINGMIND_DIARIZATION_ENABLED: "false"
+  MEETINGMIND_EMBEDDING_PROVIDER: onnx
+  MEETINGMIND_EMBEDDING_MODEL: nomic-embed-text
   MEETINGMIND_DEMO_DAILY_MEETING_LIMIT: ${MEETINGMIND_DEMO_DAILY_MEETING_LIMIT:-20}
   MEETINGMIND_DEMO_DAILY_QUESTION_LIMIT: ${MEETINGMIND_DEMO_DAILY_QUESTION_LIMIT:-60}
   MEETINGMIND_DEMO_NOTICE: "Demo mode: audio is sent to an external AI provider (Groq)"
@@ -33,17 +35,32 @@ x-demo-backend: &demo-backend
     context: ./apps/backend
     args:
       LOCAL_AI: "false"
+      ONNX_EMBEDDINGS: "true"
     labels: &demo-labels
       org.opencontainers.image.revision: ${MEETINGMIND_BUILD_REVISION:-unknown}
   environment: *demo-env
 
 services:
-  api: *demo-backend
-  worker: *demo-backend
+  api:
+    <<: *demo-backend
+    # A command cannot take the value from the container's environment, so the single process is set here.
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --proxy-headers --forwarded-allow-ips *
+  worker:
+    <<: *demo-backend
+    depends_on: !override # the base file also waits for Ollama
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
   beat: *demo-backend
   migrate: *demo-backend
   seed:
     <<: *demo-backend
+    depends_on: !override
+      migrate:
+        condition: service_completed_successfully
     environment:
       <<: *demo-env
       MEETINGMIND_DEMO_VIEWER_PASSWORD: ${MEETINGMIND_DEMO_VIEWER_PASSWORD:?Set MEETINGMIND_DEMO_VIEWER_PASSWORD (make demo-up generates it)}
@@ -80,9 +97,11 @@ services:
         NEXT_PUBLIC_API_BASE_URL: ""
       labels: *demo-labels
 
+  # Not used by the demo: a profile that is never enabled keeps them from starting.
+  ollama:
+    profiles: [ollama]
   ollama-init:
-    environment:
-      LLM_PROVIDER: openai # only the embedding model is downloaded
+    profiles: [ollama]
 
 networks:
   edge:

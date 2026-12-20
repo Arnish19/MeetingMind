@@ -74,6 +74,8 @@ x-backend-build: &backend-build
   args:
     # cpu (default, ~3.3 GB image) or a CUDA tag such as cu126 for GPU hosts.
     TORCH_VARIANT: ${TORCH_VARIANT:-cpu}
+    # true adds the model for MEETINGMIND_EMBEDDING_PROVIDER=onnx.
+    ONNX_EMBEDDINGS: ${ONNX_EMBEDDINGS:-false}
 
 services:
   # -----------------------------------------------------------------------

@@ -9,6 +9,9 @@
 # Build:  docker build -t meetingmind-api apps/backend
 # ===========================================================================
 
+# true adds the nomic-embed-text ONNX model (about 550 MB), so that no Ollama server is needed for embeddings.
+ARG ONNX_EMBEDDINGS=false
+
 # ---- Stage 1: dependency builder ------------------------------------------
 FROM python:3.12-slim AS builder
 
@@ -46,6 +49,16 @@ RUN groups=""; [ "$LOCAL_AI" != "true" ] || groups="--with local-ai"; \
     grep -viE '^(torch|torchaudio|nvidia-|triton)' requirements.txt > requirements-base.txt && \
     /opt/venv/bin/pip install --no-cache-dir -r requirements-base.txt
 
+# ---- Embedding model (MEETINGMIND_EMBEDDING_PROVIDER=onnx) --------------------
+# Empty unless ONNX_EMBEDDINGS=true. Nothing is downloaded at run time.
+FROM python:3.12-slim AS embedding
+ARG ONNX_EMBEDDINGS
+COPY docker/fetch_embedding_model.py /tmp/
+WORKDIR /model
+RUN if [ "$ONNX_EMBEDDINGS" = "true" ]; then \
+        pip install --no-cache-dir onnx==1.19.1 && python /tmp/fetch_embedding_model.py && chmod 644 ./*; \
+    fi
+
 # ---- Stage 2: runtime image ----------------------------------------------
 FROM python:3.12-slim AS runtime
 
@@ -65,6 +78,8 @@ RUN groupadd --gid 1000 appuser && \
 
 # Copy virtualenv from builder
 COPY --from=builder /opt/venv /opt/venv
+
+COPY --from=embedding /model /opt/models/nomic-embed-text-v1.5
 
 # Copy application source and Alembic config
 WORKDIR /app

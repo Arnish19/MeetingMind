@@ -46,7 +46,9 @@ jobs:
             runner: ubuntu-24.04-arm
           - image: api
             context: apps/backend
-            build-args: LOCAL_AI=false
+            build-args: |
+              LOCAL_AI=false
+              ONNX_EMBEDDINGS=true
           - image: web
             context: apps/frontend
             build-args: NEXT_PUBLIC_API_BASE_URL=
@@ -80,6 +82,13 @@ jobs:
           assert not any(importlib.util.find_spec(m) for m in ('torch', 'faster_whisper', 'pyannote'))
           "
           docker run --rm "${{ steps.name.outputs.ref }}" ffmpeg -version
+
+      - name: The built-in embedding model matches the recorded Ollama vectors
+        if: matrix.image == 'api'
+        run: |
+          docker run --rm -e PYTHONPATH=/app -v "$PWD/apps/backend/scripts:/app/scripts:ro" \
+            -v "$PWD/apps/backend/tests/fixtures:/app/tests/fixtures:ro" \
+            "${{ steps.name.outputs.ref }}" python scripts/compare_embeddings.py
 
       - name: The web image serves and names no API host
         if: matrix.image == 'web'
